@@ -29,6 +29,7 @@ flowchart LR
 
 | # | Documento | Contenido |
 |---|---|---|
+| 0 | [Conceptos básicos](docs/00-conceptos.md) | Voltaje, ADC, PWM, IP, WebSocket, mDNS, JSON, bases de datos… explicados desde cero |
 | 1 | [Especificación de requisitos (ERS)](docs/01-especificacion.md) | Alcance, requisitos funcionales y no funcionales, casos de uso, criterios de aceptación |
 | 2 | [Arquitectura y diagramas](docs/02-arquitectura.md) | Contexto, despliegue, capas, secuencias, estados, flujo de datos, modelo ER, decisiones |
 | 3 | [Versiones: v1 por IP vs v2 por la red](docs/03-versiones.md) | Cómo funcionaba antes, por qué se cambió y qué cambió en el código |
@@ -38,6 +39,12 @@ flowchart LR
 | 7 | [Base de datos y protocolo](docs/07-base-de-datos-y-protocolo.md) | Tablas, mensajes JSON, mDNS, puertos |
 | 8 | [Hardware](docs/08-hardware.md) | Materiales y conexiones |
 | 9 | [Instalación y pruebas](docs/09-instalacion-y-pruebas.md) | Paso a paso, plan de pruebas con resultados, problemas comunes |
+| 10 | [Preguntas frecuentes](docs/10-preguntas-frecuentes.md) | Por qué cada decisión, qué pasa si algo falla, límites, seguridad, cómo reproducirlo |
+
+📄 **Todo en un solo archivo:** [`docs/Voltaje_ESP32_Documentacion.pdf`](docs/Voltaje_ESP32_Documentacion.pdf)
+(los 11 documentos con sus diagramas, listo para imprimir o entregar).
+
+**¿Por dónde empezar?** Conceptos (0) → Especificación (1) → Arquitectura (2) → Preguntas frecuentes (10).
 
 ## Estructura del repositorio
 
