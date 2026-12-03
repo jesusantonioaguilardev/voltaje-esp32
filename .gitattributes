@@ -1,0 +1,8 @@
+# Normaliza finales de línea en el repositorio
+* text=auto
+# El script de Gradle para Linux/macOS debe conservar LF
+gradlew text eol=lf
+*.bat text eol=crlf
+# Binarios
+*.jar binary
+*.png binary
