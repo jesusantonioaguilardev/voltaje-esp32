@@ -27,6 +27,7 @@ const archivos = [
   'docs/08-hardware.md',
   'docs/09-instalacion-y-pruebas.md',
   'docs/10-preguntas-frecuentes.md',
+  'docs/11-uso-de-ia.md',
   'esp32/indicador_ws/README.md',
   'historico/v1-conexion-por-ip/README.md',
 ];

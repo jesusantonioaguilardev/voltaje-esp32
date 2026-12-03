@@ -40,9 +40,10 @@ flowchart LR
 | 8 | [Hardware](docs/08-hardware.md) | Materiales y conexiones |
 | 9 | [Instalación y pruebas](docs/09-instalacion-y-pruebas.md) | Paso a paso, plan de pruebas con resultados, problemas comunes |
 | 10 | [Preguntas frecuentes](docs/10-preguntas-frecuentes.md) | Por qué cada decisión, qué pasa si algo falla, límites, seguridad, cómo reproducirlo |
+| 11 | [Uso de inteligencia artificial](docs/11-uso-de-ia.md) | Qué herramienta se usó, qué hizo el alumno y qué hizo la IA, cómo se verificó y qué límites se respetaron |
 
 📄 **Todo en un solo archivo:** [`docs/Voltaje_ESP32_Documentacion.pdf`](docs/Voltaje_ESP32_Documentacion.pdf)
-(los 11 documentos con sus diagramas, listo para imprimir o entregar).
+(los 12 documentos con sus diagramas, listo para imprimir o entregar).
 
 **¿Por dónde empezar?** Conceptos (0) → Especificación (1) → Arquitectura (2) → Preguntas frecuentes (10).
 
