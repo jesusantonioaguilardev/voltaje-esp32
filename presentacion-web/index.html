@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voltaje ESP32</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: panel de instrumento de banco — un "osciloscopio" interactivo arriba y el recorrido del sistema abajo, en una sola columna de 1120px. */
+:root {
+  --bg: #0A1020;
+  --panel: #121B30;
+  --panel2: #18243F;
+  --line: #26365A;
+  --fg: #EAF0F8;
+  --muted: #9AA8C1;
+  --accent: #FACC15;
+  --cyan: #38BDF8;
+  --ok: #4ADE80;
+  --warn: #FBBF24;
+  --bad: #F87171;
+  --grid: #172341;
+  --font-display: 'Space Grotesk', 'Segoe UI', Arial, sans-serif;
+  --font-body: 'Inter', 'Segoe UI', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.6; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+a { color: var(--cyan); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.1; }
+p { margin: 0; }
+.mono { font-family: var(--font-mono); }
+.eyebrow { font-family: var(--font-mono); font-size: 13px; font-weight: 600; letter-spacing: .14em; color: var(--accent); text-transform: uppercase; }
+.lead { color: var(--muted); font-size: 18px; max-width: 65ch; }
+
+/* Barra superior */
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; }
+.marca { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 18px; }
+.marca svg { width: 22px; height: 22px; }
+.nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+.nav a { color: var(--muted); text-decoration: none; }
+.nav a:hover { color: var(--fg); }
+@media (max-width: 760px) { .nav { display: none; } }
+
+/* Hero */
+.hero { padding-block: 56px 40px; display: grid; gap: 24px; }
+.hero h1 { font-size: clamp(44px, 8vw, 88px); letter-spacing: -0.03em; }
+.hero h1 span { color: var(--accent); }
+
+/* Instrumento */
+.instrumento { display: grid; grid-template-columns: 300px 1fr; gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+@media (max-width: 860px) { .instrumento { grid-template-columns: 1fr; } }
+.controles { padding: 24px; display: grid; gap: 22px; align-content: start; border-right: 1px solid var(--line); background: var(--panel2); }
+@media (max-width: 860px) { .controles { border-right: none; border-bottom: 1px solid var(--line); } }
+.perilla-box { display: grid; justify-items: center; gap: 10px; }
+.perilla { width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #2C3D63, #141F38 70%); border: 2px solid var(--line); position: relative; cursor: grab; touch-action: none; box-shadow: inset 0 -6px 14px rgba(0,0,0,.45), 0 8px 24px rgba(0,0,0,.35); }
+.perilla:active { cursor: grabbing; }
+.perilla .marca-p { position: absolute; left: 50%; top: 10px; width: 6px; height: 34px; margin-left: -3px; border-radius: 3px; background: var(--accent); transform-origin: 3px 65px; }
+.perilla .escala { position: absolute; inset: -14px; border-radius: 50%; pointer-events: none; }
+label.campo { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); }
+.switch input { width: 20px; height: 20px; accent-color: var(--accent); }
+.pantalla { padding: 24px; display: grid; gap: 18px; min-width: 0; }
+.lecturas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.lectura { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.lectura .k { font-family: var(--font-mono); font-size: 12px; color: var(--muted); letter-spacing: .08em; }
+.lectura .v { font-family: var(--font-display); font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#vGrande { font-size: clamp(40px, 6vw, 56px); }
+.osc { position: relative; background: #070C18; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.osc canvas { display: block; width: 100%; height: 220px; }
+.osc .leyenda { position: absolute; right: 12px; top: 10px; display: flex; gap: 14px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.osc .leyenda i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; }
+.salidas { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 12px; }
+@media (max-width: 640px) { .salidas { grid-template-columns: 1fr 1fr; } .salidas .json { grid-column: 1 / -1; } }
+.salida { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; justify-items: start; min-width: 0; }
+.salida .k { font-family: var(--font-mono); font-size: 12px; color: var(--muted); letter-spacing: .08em; }
+.led { width: 46px; height: 46px; border-radius: 50%; background: #0E1A33; border: 2px solid var(--line); transition: background-color .15s, box-shadow .15s; }
+.estado-txt { font-family: var(--font-display); font-weight: 700; font-size: 18px; }
+.json pre { margin: 0; font-family: var(--font-mono); font-size: 14px; line-height: 1.55; white-space: pre; overflow-x: auto; max-width: 100%; }
+.json .jk { color: var(--cyan); } .json .js { color: var(--accent); } .json .jn { color: var(--ok); }
+
+/* Secciones */
+section.bloque { padding-block: 64px; border-top: 1px solid var(--line); }
+.cab { display: grid; gap: 10px; margin-bottom: 28px; }
+.cab h2 { font-size: clamp(30px, 4.5vw, 46px); letter-spacing: -0.02em; }
+
+/* Arquitectura */
+.arq { display: grid; grid-template-columns: 1fr auto 1.3fr auto 1.2fr; gap: 14px; align-items: center; }
+@media (max-width: 860px) { .arq { grid-template-columns: 1fr; } .arq .flecha { transform: rotate(90deg); justify-self: center; } }
+.nodo { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; color: var(--fg); font: inherit; cursor: pointer; display: grid; gap: 4px; width: 100%; transition: border-color .15s, background-color .15s, transform .15s; }
+.nodo:hover { border-color: var(--muted); }
+.nodo[aria-pressed="true"] { border-color: var(--accent); background: var(--panel2); }
+.nodo b { font-family: var(--font-display); font-size: 19px; }
+.nodo small { color: var(--muted); font-size: 14px; }
+.nodo.central { border-width: 2px; }
+.nodo.central b { font-size: 24px; }
+.clientes { display: grid; gap: 10px; }
+.flecha { color: var(--accent); font-family: var(--font-mono); font-size: 22px; }
+.detalle { margin-top: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; display: grid; gap: 12px; }
+.detalle h3 { font-size: 24px; }
+.detalle ul { margin: 0; padding-left: 20px; color: var(--muted); display: grid; gap: 4px; }
+.detalle .archivos { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font-family: var(--font-mono); font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--accent); }
+
+/* Recorrido */
+.pasos-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.paso-btn { font: inherit; font-family: var(--font-mono); font-size: 13px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+.paso-btn[aria-selected="true"] { background: var(--accent); color: #111827; border-color: var(--accent); font-weight: 600; }
+.paso { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+@media (max-width: 760px) { .paso { grid-template-columns: 1fr; } }
+.paso h3 { font-size: 28px; margin-bottom: 10px; }
+.paso p { color: var(--muted); }
+.paso .visual { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 18px; font-family: var(--font-mono); font-size: 14px; display: grid; gap: 8px; align-content: center; min-width: 0; overflow-x: auto; }
+.paso-pie { display: flex; justify-content: space-between; margin-top: 14px; }
+.boton { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--fg); cursor: pointer; }
+.boton.pri { background: var(--accent); color: #111827; border-color: var(--accent); }
+.boton:disabled { opacity: .4; cursor: default; }
+
+/* Versiones */
+.segment { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 20px; }
+.segment button { font: inherit; font-weight: 600; border: none; background: transparent; color: var(--muted); padding: 8px 16px; border-radius: 8px; cursor: pointer; }
+.segment button[aria-pressed="true"] { background: var(--accent); color: #111827; }
+.version { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+@media (max-width: 760px) { .version { grid-template-columns: 1fr; } }
+.diagrama-v { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.diagrama-v svg { width: 100%; height: auto; display: block; }
+.lista-v { display: grid; gap: 10px; }
+.item-v { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.item-v .m { font-family: var(--font-mono); font-weight: 600; }
+.bueno .m { color: var(--ok); } .malo .m { color: var(--bad); }
+
+/* App */
+.app-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.app-grid { display: grid; grid-template-columns: 320px 1fr; gap: 32px; align-items: center; }
+@media (max-width: 760px) { .app-grid { grid-template-columns: 1fr; justify-items: center; } }
+.telefono { width: 300px; max-width: 100%; background: #05080F; border: 10px solid #1F2A44; border-radius: 40px; padding: 18px 14px 14px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+.tel-pantalla { background: var(--bg); border-radius: 22px; min-height: 480px; padding: 14px; display: grid; gap: 10px; align-content: start; font-size: 13px; }
+.tel-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; }
+.tel-card .t { font-family: var(--font-display); font-weight: 700; font-size: 14px; }
+.tel-card .m { color: var(--muted); font-size: 12px; }
+.tel-v { font-family: var(--font-display); font-weight: 700; font-size: 40px; text-align: center; }
+.tel-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; font-size: 11px; text-align: center; color: var(--muted); }
+.tel-nav span.on { color: var(--accent); font-weight: 600; }
+.tel-fila { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 6px 0; font-variant-numeric: tabular-nums; }
+.app-texto h3 { font-size: 28px; margin-bottom: 10px; }
+.app-texto ul { color: var(--muted); padding-left: 20px; display: grid; gap: 6px; margin: 0; }
+
+/* Alarma */
+.alarma { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+@media (max-width: 760px) { .alarma { grid-template-columns: 1fr; } }
+.tipos { display: grid; gap: 8px; }
+.tipo { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.tipo:has(input:checked) { border-color: var(--accent); background: var(--panel2); }
+.tipo input { accent-color: var(--accent); width: 18px; height: 18px; }
+.tipo .n { font-family: var(--font-mono); color: var(--accent); width: 18px; }
+textarea { width: 100%; min-height: 110px; font-family: var(--font-mono); font-size: 14px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; resize: vertical; }
+.ayuda { font-size: 14px; color: var(--muted); }
+.panel-alarma { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; display: grid; gap: 14px; align-content: start; }
+.notas-vis { display: flex; flex-wrap: wrap; gap: 4px; min-height: 28px; }
+.notas-vis span { font-family: var(--font-mono); font-size: 12px; padding: 2px 6px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.notas-vis span.on { background: var(--accent); color: #111827; border-color: var(--accent); }
+.msg { font-size: 14px; color: var(--muted); min-height: 1.5em; }
+
+/* Números */
+.numeros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+@media (max-width: 760px) { .numeros { grid-template-columns: 1fr 1fr; } }
+.numero { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+.numero b { font-family: var(--font-display); font-size: 48px; color: var(--accent); display: block; line-height: 1; font-variant-numeric: tabular-nums; }
+.numero span { color: var(--muted); font-size: 14px; }
+.tabla-wrap { overflow-x: auto; margin-top: 20px; border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 520px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; color: var(--muted); background: var(--panel); }
+tr:last-child td { border-bottom: none; }
+.ok { color: var(--ok); font-weight: 600; }
+
+/* Conceptos y preguntas */
+.buscador { width: 100%; font: inherit; font-size: 16px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); margin-bottom: 16px; }
+.filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.conceptos { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.concepto { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 6px; align-content: start; }
+.concepto b { font-family: var(--font-display); font-size: 18px; }
+.concepto .cat { font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; color: var(--accent); text-transform: uppercase; }
+.concepto p { color: var(--muted); font-size: 14px; }
+.concepto .aqui { color: var(--fg); font-size: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.faq { display: grid; gap: 10px; }
+.faq details { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.faq details[open] { border-color: var(--accent); }
+.faq summary { cursor: pointer; padding: 16px 18px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; font-family: var(--font-mono); color: var(--accent); }
+.faq details[open] summary::after { content: "−"; }
+.faq .r { padding: 0 18px 16px; color: var(--muted); max-width: 75ch; }
+.faq .tema { font-family: var(--font-mono); font-size: 11px; color: var(--cyan); letter-spacing: .1em; text-transform: uppercase; }
+.vacio { color: var(--muted); padding: 16px; }
+.descargas { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.descarga { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: grid; gap: 6px; text-decoration: none; color: var(--fg); }
+.descarga:hover { border-color: var(--accent); }
+.descarga b { font-family: var(--font-display); font-size: 19px; }
+.descarga span { color: var(--muted); font-size: 14px; }
+
+footer { padding-block: 48px; border-top: 1px solid var(--line); }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; color: var(--muted); font-size: 14px; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="marca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="#FACC15"/></svg>Voltaje ESP32</div>
+    <nav class="nav" aria-label="Secciones">
+      <a href="#simulador">Simulador</a><a href="#arquitectura">Arquitectura</a><a href="#recorrido">Recorrido</a><a href="#versiones">Versiones</a><a href="#app">App</a><a href="#alarma">Alarma</a><a href="#resultados">Resultados</a><a href="#conceptos">Conceptos</a><a href="#preguntas">Preguntas</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="wrap hero" id="simulador">
+  <p class="eyebrow">Proyecto · ESP32 + Android + Web + MySQL</p>
+  <h1>Voltaje <span>ESP32</span></h1>
+  <p class="lead">Un ESP32 mide un voltaje y lo comparte por WiFi con cualquier teléfono o navegador de la red. Gira la perilla: así responde el sistema real, con el mismo filtro, el mismo LED y el mismo mensaje.</p>
+
+  <div class="instrumento">
+    <div class="controles">
+      <div class="perilla-box">
+        <div class="perilla" id="perilla" role="slider" tabindex="0" aria-label="Potenciómetro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="64">
+          <div class="marca-p" id="marcaP"></div>
+        </div>
+        <span class="mono" style="font-size:13px; color:var(--muted)">Arrastra la perilla o usa la barra</span>
+      </div>
+      <label class="campo" for="pos">Posición del potenciómetro: <span class="mono" id="posTxt">64 %</span>
+        <input type="range" id="pos" min="0" max="100" value="64">
+      </label>
+      <label class="switch" for="ruido">Ruido y falsos contactos <input type="checkbox" id="ruido" checked></label>
+      <label class="switch" for="filtro">Filtro del ESP32 activo <input type="checkbox" id="filtro" checked></label>
+      <p class="ayuda">Apaga el filtro para ver por qué existe: la lectura del pin brinca y los falsos contactos dan picos de 0 a 100 %.</p>
+    </div>
+    <div class="pantalla">
+      <div class="lecturas">
+        <div class="lectura"><div class="k">VRMS ENVIADO</div><div class="v" id="vGrande">125.9 V</div></div>
+        <div class="lectura"><div class="k">PIN GPIO34</div><div class="v" id="vPin">2.10 V</div></div>
+        <div class="lectura"><div class="k">ADC CRUDO</div><div class="v" id="vCrudo">2600</div></div>
+      </div>
+      <div class="osc">
+        <canvas id="osc" aria-label="Traza del voltaje de los últimos segundos: lectura cruda y filtrada, con la franja del rango normal"></canvas>
+        <div class="leyenda"><span><i style="background:#5B6B8C"></i>crudo</span><span><i style="background:#FACC15"></i>filtrado</span><span><i style="background:rgba(74,222,128,.5)"></i>110–135 V</span></div>
+      </div>
+      <div class="salidas">
+        <div class="salida"><div class="k">LED GPIO2</div><div class="led" id="ledAzul"></div><span class="ayuda" id="ledTxt">brillo 37 %</span></div>
+        <div class="salida"><div class="k">INDICADOR</div><div class="led" id="ledRgb"></div><span class="estado-txt" id="estadoTxt">Normal</span></div>
+        <div class="salida json"><div class="k">MENSAJE CADA 1 S</div><pre id="json"></pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bloque" id="arquitectura">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Arquitectura</p><h2>Un ESP32 en el centro, todos conectados a él</h2><p class="lead">Toca cada pieza para ver qué hace y en qué archivos vive.</p></div>
+    <div class="arq">
+      <button class="nodo" data-n="pot" aria-pressed="false"><b>Potenciómetro</b><small>o sensor ZMPT101B en D34</small></button>
+      <span class="flecha" aria-hidden="true">→</span>
+      <button class="nodo central" data-n="sensor" aria-pressed="true"><b>ESP32 sensor</b><small>Servidor WebSocket :8080 · Web :80 · esp32-pot.local</small></button>
+      <span class="flecha" aria-hidden="true">→</span>
+      <div class="clientes">
+        <button class="nodo" data-n="app" aria-pressed="false"><b>App Android</b><small>Varios teléfonos y el emulador</small></button>
+        <button class="nodo" data-n="web" aria-pressed="false"><b>Navegador</b><small>Página servida por el ESP32</small></button>
+        <button class="nodo" data-n="ind" aria-pressed="false"><b>ESP32 indicador</b><small>LED RGB + buzzer</small></button>
+        <button class="nodo" data-n="db" aria-pressed="false"><b>MariaDB / MySQL</b><small>Historial central, desde la app</small></button>
+      </div>
+    </div>
+    <div class="detalle" id="detalle" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="bloque" id="recorrido">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Recorrido de una lectura</p><h2>Del pin a tu pantalla en cinco pasos</h2></div>
+    <div class="pasos-nav" role="tablist" id="pasosNav"></div>
+    <div class="paso" id="paso" role="tabpanel"></div>
+    <div class="paso-pie"><button class="boton" id="pasoAnt">Anterior</button><button class="boton pri" id="pasoSig">Siguiente</button></div>
+  </div>
+</section>
+
+<section class="bloque" id="versiones">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Evolución</p><h2>De “conéctate a mi IP” a “encuéntrame en la red”</h2><p class="lead">La primera versión dependía de la IP del teléfono. En la red escolar esa IP cambiaba varias veces al día, así que se invirtieron los papeles.</p></div>
+    <div class="segment" role="group" aria-label="Versión">
+      <button id="bV1" aria-pressed="false">Versión 1 · por IP</button>
+      <button id="bV2" aria-pressed="true">Versión 2 · por la red</button>
+    </div>
+    <div class="version" id="version"></div>
+  </div>
+</section>
+
+<section class="bloque" id="app">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">App Android</p><h2>Tres pestañas, una tarea cada una</h2></div>
+    <div class="app-tabs" id="appTabs">
+      <button class="paso-btn" data-t="vivo" aria-selected="true">En vivo</button>
+      <button class="paso-btn" data-t="hist" aria-selected="false">Historial</button>
+      <button class="paso-btn" data-t="ajus" aria-selected="false">Ajustes</button>
+    </div>
+    <div class="app-grid">
+      <div class="telefono"><div class="tel-pantalla" id="telPantalla"></div></div>
+      <div class="app-texto" id="appTexto"></div>
+    </div>
+  </div>
+</section>
+
+<section class="bloque" id="alarma">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Alarma del indicador</p><h2>Escucha cómo suena fuera de rango</h2><p class="lead">Se elige desde la app o la página del ESP32. El indicador la guarda en su memoria. Aquí suena igual que en el buzzer, con el mismo intérprete de melodías.</p></div>
+    <div class="alarma">
+      <div class="tipos" role="radiogroup" aria-label="Tipo de alarma">
+        <label class="tipo"><input type="radio" name="tipo" value="0" checked><span class="n">0</span>Sirena de dos tonos</label>
+        <label class="tipo"><input type="radio" name="tipo" value="1"><span class="n">1</span>Pitido intermitente</label>
+        <label class="tipo"><input type="radio" name="tipo" value="2"><span class="n">2</span>Melodía de aviso</label>
+        <label class="tipo"><input type="radio" name="tipo" value="3"><span class="n">3</span>Melodía personalizada</label>
+        <label class="tipo"><input type="radio" name="tipo" value="4"><span class="n">4</span>Solo LED, sin sonido</label>
+      </div>
+      <div class="panel-alarma">
+        <label class="campo" for="mel">Melodía personalizada (solfeo o RTTTL)
+          <textarea id="mel">b=160
+do re mi, fa sol - la si &gt;do_</textarea>
+        </label>
+        <p class="ayuda">do re mi fa sol la si · &gt;nota sube una octava · &lt;nota baja · # sostenido · b bemol · acento o _ = nota larga · coma, guion y salto de línea = pausas · b=180 cambia la velocidad.</p>
+        <div class="notas-vis" id="notasVis" aria-hidden="true"></div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap">
+          <button class="boton pri" id="tocar">▶ Escuchar alarma</button>
+          <button class="boton" id="parar">■ Detener</button>
+        </div>
+        <p class="msg" id="msgAlarma" aria-live="polite">Toca “Escuchar alarma”. Baja el volumen: es un buzzer.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bloque" id="resultados">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Resultados</p><h2>Probado con hardware real</h2></div>
+    <div class="numeros">
+      <div class="numero"><b>4/4</b><span>pruebas unitarias del lector de mensajes</span></div>
+      <div class="numero"><b>3</b><span>clientes a la vez: teléfono, emulador e indicador</span></div>
+      <div class="numero"><b>0</b><span>lecturas pendientes tras enviar a MySQL</span></div>
+      <div class="numero"><b>5</b><span>clientes máximos por ESP32 sensor</span></div>
+    </div>
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Prueba</th><th>Resultado obtenido</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><td>App encuentra el ESP32 sola (mDNS)</td><td>ws://192.168.26.52:8080/</td><td class="ok">Pasó</td></tr>
+          <tr><td>Lectura gradual del potenciómetro</td><td>27 % → 35 % → 44 % → 54 %</td><td class="ok">Pasó</td></tr>
+          <tr><td>Varios clientes al mismo tiempo</td><td>apps: 3</td><td class="ok">Pasó</td></tr>
+          <tr><td>MySQL sin pérdidas ni duplicados</td><td>28 filas, 0 pendientes; reenvío sin repetir</td><td class="ok">Pasó</td></tr>
+          <tr><td>Página web en navegador</td><td>“En vivo (HTTP)”, 126.0 V en verde</td><td class="ok">Pasó</td></tr>
+          <tr><td>Alarma configurable</td><td>Escala de prueba = 19 notas en el indicador</td><td class="ok">Pasó</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="bloque" id="conceptos">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Conceptos</p><h2>Cada término, explicado desde cero</h2><p class="lead">Lo que significa cada palabra técnica del proyecto y dónde aparece. Busca o filtra por tema.</p></div>
+    <label for="buscaConcepto" class="mono" style="font-size:13px; color:var(--muted)">Buscar un concepto</label>
+    <input class="buscador" id="buscaConcepto" type="search" placeholder="Ej. ADC, mDNS, WebSocket, Vrms…">
+    <div class="filtros" id="filtrosConcepto"></div>
+    <div class="conceptos" id="listaConceptos"></div>
+  </div>
+</section>
+
+<section class="bloque" id="preguntas">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Preguntas frecuentes</p><h2>Las dudas que surgen, respondidas</h2><p class="lead">Por qué se tomó cada decisión, qué pasa cuando algo falla, límites y cómo reproducirlo.</p></div>
+    <label for="buscaPregunta" class="mono" style="font-size:13px; color:var(--muted)">Buscar en las preguntas</label>
+    <input class="buscador" id="buscaPregunta" type="search" placeholder="Ej. internet, duplicados, emulador, seguridad…">
+    <div class="faq" id="listaPreguntas"></div>
+  </div>
+</section>
+
+<section class="bloque" id="material">
+  <div class="wrap">
+    <div class="cab"><p class="eyebrow">Material del proyecto</p><h2>Código, app y documentación</h2></div>
+    <div class="descargas">
+      <a class="descarga" href="https://github.com/jesusantonioaguilardev/voltaje-esp32"><b>Repositorio</b><span>Todo el código: app, ESP32, página web, SQL y la versión 1</span></a>
+      <a class="descarga" href="https://github.com/jesusantonioaguilardev/voltaje-esp32/releases/tag/v2.0"><b>App Android (APK)</b><span>Versión 2.0 para instalar en el teléfono</span></a>
+      <a class="descarga" href="https://github.com/jesusantonioaguilardev/voltaje-esp32/blob/main/docs/Voltaje_ESP32_Documentacion.pdf"><b>Documentación en PDF</b><span>Los 14 capítulos con sus 18 diagramas, incluido el uso de IA</span></a>
+      <a class="descarga" href="https://github.com/jesusantonioaguilardev/voltaje-esp32/tree/main/docs"><b>Documentos por tema</b><span>Conceptos, especificación, arquitectura, preguntas…</span></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Voltaje ESP32 · código, documentación y APK en <a href="https://github.com/jesusantonioaguilardev/voltaje-esp32">github.com/jesusantonioaguilardev/voltaje-esp32</a></span>
+    <span class="mono">ESP32-WROOM-32 · Kotlin · Compose · MariaDB</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const ESCALA = 60, MIN = 110, MAX = 135, MARGEN = 5;
+
+  // ---------------- Simulador ----------------
+  let pos = 64;                 // posición real de la perilla (0–100)
+  let mvFiltrado = null, sostenido = 0;
+  const hist = [];              // {crudo, filtrado} en volts "de red"
+  let ultimoCrudo = 0;
+
+  function ponerPos(p) {
+    pos = Math.max(0, Math.min(100, Math.round(p)));
+    $('pos').value = pos;
+    $('posTxt').textContent = pos + ' %';
+    $('perilla').setAttribute('aria-valuenow', pos);
+    $('marcaP').style.transform = 'rotate(' + (-135 + pos * 2.7) + 'deg)';
+  }
+  $('pos').addEventListener('input', e => ponerPos(+e.target.value));
+
+  // Perilla arrastrable
+  const per = $('perilla');
+  function desdePuntero(ev) {
+    const r = per.getBoundingClientRect();
+    const dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2);
+    let ang = Math.atan2(dx, -dy) * 180 / Math.PI;   // 0 = arriba
+    ang = Math.max(-135, Math.min(135, ang));
+    ponerPos((ang + 135) / 2.7);
+  }
+  per.addEventListener('pointerdown', ev => { per.setPointerCapture(ev.pointerId); desdePuntero(ev); });
+  per.addEventListener('pointermove', ev => { if (per.hasPointerCapture(ev.pointerId)) desdePuntero(ev); });
+  per.addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') { ponerPos(pos + 2); ev.preventDefault(); }
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') { ponerPos(pos - 2); ev.preventDefault(); }
+  });
+
+  // Muestreo como en el firmware: mV del pin con ruido, mediana recortada, anti-picos, EMA
+  function muestraMv() {
+    let mv = 150 + pos / 100 * 3000;
+    if ($('ruido').checked) {
+      mv += (Math.random() - 0.5) * 140;
+      if (Math.random() < 0.015) mv = Math.random() < 0.5 ? 0 : 3300;   // falso contacto
+    }
+    return Math.max(0, Math.min(3300, mv));
+  }
+  function paso() {
+    const m = Array.from({ length: 9 }, muestraMv);
+    ultimoCrudo = m[0];
+    let mv;
+    if ($('filtro').checked) {
+      const s = m.reduce((a, b) => a + b, 0) - Math.max(...m) - Math.min(...m);
+      mv = s / 7;
+      if (mvFiltrado === null) mvFiltrado = mv;
+      if (Math.abs(mv - mvFiltrado) > 800 && ++sostenido < 10) { /* pico ignorado */ }
+      else { sostenido = 0; mvFiltrado += 0.2 * (mv - mvFiltrado); }
+    } else {
+      mvFiltrado = m[0];
+    }
+    const posF = Math.max(0, Math.min(1, (mvFiltrado - 150) / 3000));
+    hist.push({ crudo: Math.max(0, Math.min(1, (ultimoCrudo - 150) / 3000)) * 3.3 * ESCALA, filtrado: posF * 3.3 * ESCALA, p: posF });
+    if (hist.length > 300) hist.shift();
+  }
+
+  function estado(v) {
+    if (v < MIN || v > MAX) return { n: 'Fuera de rango', c: '#F87171' };
+    if (v < MIN + MARGEN || v > MAX - MARGEN) return { n: 'Cerca del límite', c: '#FBBF24' };
+    return { n: 'Normal', c: '#4ADE80' };
+  }
+
+  function pintar() {
+    const u = hist[hist.length - 1]; if (!u) return;
+    const v = u.filtrado;
+    $('vGrande').textContent = v.toFixed(1) + ' V';
+    const e = estado(v);
+    $('vGrande').style.color = e.c;
+    $('vPin').textContent = (u.p * 3.3).toFixed(2) + ' V';
+    $('vCrudo').textContent = Math.round(ultimoCrudo / 3300 * 4095);
+    const b = Math.pow(u.p, 2.2);
+    $('ledAzul').style.background = 'rgba(56,189,248,' + (0.08 + b * 0.92).toFixed(2) + ')';
+    $('ledAzul').style.boxShadow = '0 0 ' + Math.round(b * 28) + 'px rgba(56,189,248,' + (b * 0.9).toFixed(2) + ')';
+    $('ledTxt').textContent = 'brillo ' + Math.round(b * 100) + ' %';
+    const parpadeo = e.n === 'Fuera de rango' && (Date.now() / 250 | 0) % 2;
+    $('ledRgb').style.background = parpadeo ? '#7F1D1D' : e.c;
+    $('ledRgb').style.boxShadow = '0 0 22px ' + e.c;
+    $('estadoTxt').textContent = e.n; $('estadoTxt').style.color = e.c;
+    dibujarOsc();
+  }
+
+  function dibujarOsc() {
+    const c = $('osc'), r = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
+    const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+    const lo = 0, hi = 210, izq = 44, ab = 8, an = w - izq - 8, al = h - ab - 8;
+    const y = v => 8 + al - (v - lo) / (hi - lo) * al;
+    g.fillStyle = 'rgba(74,222,128,0.12)'; g.fillRect(izq, y(MAX), an, y(MIN) - y(MAX));
+    g.strokeStyle = '#172341'; g.lineWidth = 1; g.font = '11px JetBrains Mono, monospace'; g.fillStyle = '#9AA8C1';
+    [0, 50, 100, 150, 200].forEach(v => { g.beginPath(); g.moveTo(izq, y(v)); g.lineTo(w - 8, y(v)); g.stroke(); g.fillText(v + ' V', 4, y(v) + 4); });
+    const n = 300, x = i => izq + i / (n - 1) * an, off = n - hist.length;
+    g.strokeStyle = '#5B6B8C'; g.lineWidth = 1; g.beginPath();
+    hist.forEach((p, i) => i ? g.lineTo(x(i + off), y(p.crudo)) : g.moveTo(x(i + off), y(p.crudo))); g.stroke();
+    g.strokeStyle = '#FACC15'; g.lineWidth = 2.5; g.beginPath();
+    hist.forEach((p, i) => i ? g.lineTo(x(i + off), y(p.filtrado)) : g.moveTo(x(i + off), y(p.filtrado))); g.stroke();
+  }
+
+  function pintarJson() {
+    const u = hist[hist.length - 1]; if (!u) return;
+    $('json').innerHTML = '{\n  <span class="jk">"id"</span>: <span class="js">"esp32-pot"</span>,\n  <span class="jk">"vrms"</span>: <span class="jn">' + u.filtrado.toFixed(2) + '</span>,\n  <span class="jk">"pos"</span>: <span class="jn">' + Math.round(u.p * 100) + '</span>,\n  <span class="jk">"apps"</span>: <span class="jn">3</span>\n}';
+  }
+
+  ponerPos(64);
+  for (let i = 0; i < 300; i++) paso();
+  pintar(); pintarJson();
+  const lento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setInterval(() => { paso(); paso(); }, 40);
+  setInterval(pintar, lento ? 500 : 50);
+  setInterval(pintarJson, 1000);
+  window.addEventListener('resize', dibujarOsc);
+
+  // ---------------- Arquitectura ----------------
+  const NODOS = {
+    pot: { t: 'Potenciómetro (o ZMPT101B)', d: 'Entrega de 0 a 3.3 V al pin D34. En pruebas se usa un potenciómetro de 10 kΩ; para la red eléctrica real, el sensor ZMPT101B en el mismo pin.', l: ['Extremo 1 → 3V3, centro → D34, extremo 2 → GND', 'D34 es del ADC1: sigue leyendo con el WiFi encendido', 'Si el centro no va a D34, la lectura solo da 0 % o 100 %'], a: ['docs/08-hardware.md'] },
+    sensor: { t: 'ESP32 sensor', d: 'Mide, filtra y es el servidor de todo el sistema. Se anuncia en la red para que lo encuentren sin escribir su IP.', l: ['Lee el pin 50 veces por segundo con filtro anti-ruido', 'Manda una lectura por segundo a todos los conectados (hasta 5)', 'Sirve la página web en el puerto 80 y la API /api', 'Reenvía la configuración de alarma al indicador'], a: ['esp32/potenciometro_ws/potenciometro_ws.ino', 'esp32/potenciometro_ws/pagina_web.h'] },
+    app: { t: 'App Android', d: 'Kotlin + Jetpack Compose con arquitectura MVVM. Un servicio en primer plano mantiene la conexión aunque la pantalla esté apagada.', l: ['Busca el ESP32 por mDNS o usa la IP de Ajustes', 'Vista en vivo, historial con filtros, CSV y notificaciones', 'Guarda en Room y envía a MySQL en lotes de 200', 'Configura y prueba la alarma del indicador'], a: ['service/ServidorService.kt', 'net/EspCliente.kt', 'net/NsdBuscador.kt', 'ui/PantallaEnVivo.kt'] },
+    web: { t: 'Página web', d: 'HTML, CSS y JavaScript sin librerías, guardados dentro del firmware del ESP32 (≈10 KB). Cualquiera la abre en http://IP_DEL_ESP32/.', l: ['Datos en vivo por WebSocket', 'Si el navegador lo bloquea, cambia sola a HTTP y pide /api cada segundo', 'Gráfica de 2 minutos y control de la alarma'], a: ['esp32/potenciometro_ws/pagina_web.h', 'docs/06-pagina-web.md'] },
+    ind: { t: 'ESP32 indicador', d: 'Otro ESP32 que se conecta al sensor como un cliente más. Funciona aunque no haya ningún teléfono abierto.', l: ['Verde normal, amarillo cerca del límite, rojo fuera de rango, azul sin datos', 'Buzzer pasivo: sirena, pitido o melodía', 'Toca melodías escritas en solfeo o RTTTL', 'Guarda la alarma elegida en su memoria (NVS)'], a: ['esp32/indicador_ws/indicador_ws.ino', 'esp32/indicador_ws/README.md'] },
+    db: { t: 'MariaDB / MySQL', d: 'Historial central. La app primero guarda en el teléfono y después envía, así nada se pierde si la PC o la red fallan.', l: ['INSERT IGNORE por lotes, vía JDBC', 'Clave única (telefono_id, id_local): reenviar no duplica', 'Usuario con permisos mínimos; puerto 3306 solo en la red local'], a: ['mysql/crear_base.sql', 'mysql/configurar_usuarios.ps1', 'mysql/MySqlRepositorio.kt'] }
+  };
+  function mostrarNodo(k) {
+    document.querySelectorAll('.nodo').forEach(b => b.setAttribute('aria-pressed', b.dataset.n === k ? 'true' : 'false'));
+    const n = NODOS[k];
+    $('detalle').innerHTML = '<h3>' + n.t + '</h3><p style="color:var(--muted)">' + n.d + '</p><ul>' + n.l.map(x => '<li>' + x + '</li>').join('') + '</ul><div class="archivos">' + n.a.map(x => '<span class="chip">' + x + '</span>').join('') + '</div>';
+  }
+  document.querySelectorAll('.nodo').forEach(b => b.addEventListener('click', () => mostrarNodo(b.dataset.n)));
+  mostrarNodo('sensor');
+
+  // ---------------- Recorrido ----------------
+  const PASOS = [
+    { t: 'Leer el pin', d: 'Cada 20 ms el ESP32 toma 9 lecturas del pin 34 con analogReadMilliVolts. El ADC es de 12 bits: de 0 a 4095.', v: ['GPIO34 → 2104 mV', '2098 · 2110 · 2087 · 2125 · 2101', '2095 · 3300 · 2108 · 2100', '<span style="color:var(--bad)">↑ una muestra con falso contacto</span>'] },
+    { t: 'Filtrar', d: 'Quita la muestra más alta y la más baja, promedia las 7 restantes, ignora saltos de más de 800 mV que duren menos de 200 ms y suaviza con un promedio exponencial del 20 %.', v: ['recorte  → 2103 mV', 'anti-picos → sin saltos', 'EMA      → filtrado += 0.2 × (nuevo − filtrado)', '<span style="color:var(--accent)">= 2101 mV · 65 %</span>'] },
+    { t: 'Armar el mensaje', d: 'Una vez por segundo convierte la posición en el valor que se envía (posición × 3.3 V × 60) y arma un JSON pequeño.', v: ['{', '  <span style="color:var(--cyan)">"id"</span>: <span style="color:var(--accent)">"esp32-pot"</span>,', '  <span style="color:var(--cyan)">"vrms"</span>: <span style="color:var(--ok)">128.71</span>,', '  <span style="color:var(--cyan)">"pos"</span>: <span style="color:var(--ok)">65</span>, <span style="color:var(--cyan)">"apps"</span>: <span style="color:var(--ok)">3</span>', '}'] },
+    { t: 'Difundir por la red', d: 'El ESP32 es un servidor WebSocket en el puerto 8080. Con broadcastTXT manda el mismo mensaje a todos los conectados a la vez. Nadie necesita su IP: se anuncia por mDNS como esp32-pot.local.', v: ['_voltaje._tcp  →  esp32-pot.local:8080', 'broadcastTXT(msg)', '  → teléfono A', '  → emulador', '  → ESP32 indicador'] },
+    { t: 'Cada cliente lo usa', d: 'La app lo muestra, lo guarda en Room y lo envía a MySQL; la página lo grafica; el indicador cambia de color y, fuera de 110–135 V, suena la alarma elegida.', v: ['App      → pantalla + Room + MySQL', 'Web      → gráfica en vivo', 'Indicador → <span style="color:var(--ok)">verde</span> · <span style="color:var(--warn)">amarillo</span> · <span style="color:var(--bad)">rojo + alarma</span>'] }
+  ];
+  let pasoActual = 0;
+  PASOS.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'paso-btn'; b.setAttribute('role', 'tab'); b.textContent = (i + 1) + ' · ' + p.t;
+    b.addEventListener('click', () => irPaso(i));
+    $('pasosNav').appendChild(b);
+  });
+  function irPaso(i) {
+    pasoActual = i;
+    [...$('pasosNav').children].forEach((b, j) => b.setAttribute('aria-selected', j === i ? 'true' : 'false'));
+    const p = PASOS[i];
+    $('paso').innerHTML = '<div><p class="eyebrow">Paso ' + (i + 1) + ' de 5</p><h3>' + p.t + '</h3><p>' + p.d + '</p></div><div class="visual">' + p.v.map(x => '<div style="white-space:pre">' + x + '</div>').join('') + '</div>';
+    $('pasoAnt').disabled = i === 0;
+    $('pasoSig').textContent = i === PASOS.length - 1 ? 'Volver al inicio' : 'Siguiente';
+  }
+  $('pasoAnt').addEventListener('click', () => irPaso(Math.max(0, pasoActual - 1)));
+  $('pasoSig').addEventListener('click', () => irPaso(pasoActual === PASOS.length - 1 ? 0 : pasoActual + 1));
+  irPaso(0);
+
+  // ---------------- Versiones ----------------
+  const VERS = {
+    v1: {
+      svg: '<svg viewBox="0 0 480 260" role="img" aria-label="Versión 1: el ESP32 se conecta a la IP del teléfono"><rect x="20" y="90" width="150" height="80" rx="12" fill="#121B30" stroke="#26365A" stroke-width="2"/><text x="95" y="125" fill="#EAF0F8" font-family="Space Grotesk, Arial" font-size="17" font-weight="700" text-anchor="middle">ESP32</text><text x="95" y="148" fill="#9AA8C1" font-family="Inter, Arial" font-size="13" text-anchor="middle">cliente</text><rect x="310" y="90" width="150" height="80" rx="12" fill="#18243F" stroke="#FACC15" stroke-width="2"/><text x="385" y="125" fill="#EAF0F8" font-family="Space Grotesk, Arial" font-size="17" font-weight="700" text-anchor="middle">Teléfono</text><text x="385" y="148" fill="#9AA8C1" font-family="Inter, Arial" font-size="13" text-anchor="middle">servidor :8080</text><line x1="172" y1="130" x2="300" y2="130" stroke="#FACC15" stroke-width="3"/><path d="M300 122 L310 130 L300 138 Z" fill="#FACC15"/><text x="240" y="115" fill="#F87171" font-family="JetBrains Mono, monospace" font-size="12" text-anchor="middle">IP escrita a mano</text><text x="240" y="215" fill="#9AA8C1" font-family="Inter, Arial" font-size="13" text-anchor="middle">Un solo destino por cliente programado</text></svg>',
+      items: [['✗', 'malo', 'La IP del teléfono estaba escrita en el firmware del ESP32.'], ['✗', 'malo', 'Si la red cambiaba la IP, había que reprogramar el ESP32.'], ['✗', 'malo', 'Cada destino nuevo (emulador) necesitaba otro cliente en el código y un puente en la PC.'], ['✓', 'bueno', 'Funcionó para validar la medición, Room y MySQL.']]
+    },
+    v2: {
+      svg: '<svg viewBox="0 0 480 260" role="img" aria-label="Versión 2: el ESP32 es el servidor y todos se conectan a él"><rect x="165" y="20" width="150" height="80" rx="12" fill="#18243F" stroke="#FACC15" stroke-width="2"/><text x="240" y="55" fill="#EAF0F8" font-family="Space Grotesk, Arial" font-size="17" font-weight="700" text-anchor="middle">ESP32</text><text x="240" y="78" fill="#9AA8C1" font-family="Inter, Arial" font-size="13" text-anchor="middle">servidor · mDNS</text><g font-family="Inter, Arial" font-size="13" fill="#EAF0F8" text-anchor="middle"><rect x="10" y="180" width="105" height="56" rx="10" fill="#121B30" stroke="#38BDF8" stroke-width="2"/><text x="62" y="213">Teléfono</text><rect x="125" y="180" width="105" height="56" rx="10" fill="#121B30" stroke="#38BDF8" stroke-width="2"/><text x="177" y="213">Emulador</text><rect x="240" y="180" width="105" height="56" rx="10" fill="#121B30" stroke="#38BDF8" stroke-width="2"/><text x="292" y="213">Navegador</text><rect x="355" y="180" width="115" height="56" rx="10" fill="#121B30" stroke="#38BDF8" stroke-width="2"/><text x="412" y="213">Indicador</text></g><g stroke="#38BDF8" stroke-width="2"><line x1="62" y1="178" x2="210" y2="102"/><line x1="177" y1="178" x2="228" y2="102"/><line x1="292" y1="178" x2="252" y2="102"/><line x1="412" y1="178" x2="270" y2="102"/></g></svg>',
+      items: [['✓', 'bueno', 'El ESP32 se anuncia en la red: la app lo encuentra sola.'], ['✓', 'bueno', 'Hasta 5 clientes a la vez, sin reprogramar nada.'], ['✓', 'bueno', 'Si cambia la IP no pasa nada; solo el emulador usa IP manual.'], ['✓', 'bueno', 'Se sumaron la página web y el ESP32 indicador.']]
+    }
+  };
+  function verVersion(k) {
+    $('bV1').setAttribute('aria-pressed', k === 'v1'); $('bV2').setAttribute('aria-pressed', k === 'v2');
+    const v = VERS[k];
+    $('version').innerHTML = '<div class="diagrama-v">' + v.svg + '</div><div class="lista-v">' + v.items.map(i => '<div class="item-v ' + i[1] + '"><span class="m">' + i[0] + '</span><span>' + i[2] + '</span></div>').join('') + '</div>';
+  }
+  $('bV1').addEventListener('click', () => verVersion('v1'));
+  $('bV2').addEventListener('click', () => verVersion('v2'));
+  verVersion('v2');
+
+  // ---------------- App ----------------
+  const NAV = t => '<div class="tel-nav"><span class="' + (t === 'vivo' ? 'on' : '') + '">⚡ En vivo</span><span class="' + (t === 'hist' ? 'on' : '') + '">☰ Historial</span><span class="' + (t === 'ajus' ? 'on' : '') + '">⚙ Ajustes</span></div>';
+  const APP = {
+    vivo: {
+      p: () => { const u = hist[hist.length - 1] || { filtrado: 126 }; const e = estado(u.filtrado); return '<div class="tel-card"><div class="t"><span style="color:#4ADE80">●</span> Conectado al ESP32</div><div class="m mono">ws://192.168.4.153:8080/</div></div><div class="tel-card"><div class="m" style="text-align:center">Voltaje RMS</div><div class="tel-v" style="color:' + e.c + '">' + u.filtrado.toFixed(1) + ' V</div><div class="m" style="text-align:center">esp32-pot · ' + e.n + '</div></div><div class="tel-card"><div class="t">Base de datos</div><div class="m">En el teléfono: 1702 lecturas</div><div class="m">Pendientes de enviar: 0</div></div>' + NAV('vivo'); },
+      t: '<h3>En vivo</h3><ul><li>Botón “Conectar al ESP32”: lo busca solo en la red</li><li>Voltaje grande que se pone rojo fuera de rango</li><li>Mínimo, promedio y máximo de la sesión</li><li>Gráfica de los últimos 2 minutos</li><li>Estado de MySQL y lecturas pendientes</li></ul>'
+    },
+    hist: {
+      p: () => '<div class="tel-card"><div class="t">Hoy · 24 h · 7 días</div><div class="m">esp32-pot · 312 lecturas</div><div class="m">Mín 110.2 · Prom 126.4 · Máx 141.0 V</div></div><div class="tel-card">' + ['12:04:11|125.9|✔', '12:04:10|126.1|✔', '12:04:09|141.0|↑', '12:04:08|126.0|✔', '12:04:07|125.7|✔'].map(f => { const [h, v, s] = f.split('|'); return '<div class="tel-fila"><span class="mono">' + h + '</span><span style="color:' + (+v > 135 ? '#F87171' : '#EAF0F8') + '">' + v + ' V</span><span>' + s + '</span></div>'; }).join('') + '</div><div class="tel-card"><div class="t">Exportar CSV</div></div>' + NAV('hist'),
+      t: '<h3>Historial</h3><ul><li>Filtros por periodo y por dispositivo</li><li>Resumen y gráfica del periodo</li><li>Exportar a CSV y compartir</li><li>✔ = ya enviada a MySQL · ↑ = pendiente (ejemplo)</li></ul>'
+    },
+    ajus: {
+      p: () => '<div class="tel-card"><div class="t">ESP32</div><div class="m">IP: (vacío = automático) · Puerto 8080</div></div><div class="tel-card"><div class="t">Medición</div><div class="m">Alarma 110 – 135 V · Factor 1.0</div></div><div class="tel-card"><div class="t">MySQL</div><div class="m">192.168.4.12 · voltaje_esp32 · voltaje</div><div class="m">✓ Conectado · 28 filas</div></div><div class="tel-card"><div class="t">Alarma del indicador</div><div class="m">● Sirena · Pitido · Melodía · Personalizada · Solo LED</div><div class="m">[ Guardar y probar alarma ]</div></div>' + NAV('ajus'),
+      t: '<h3>Ajustes</h3><ul><li>IP del ESP32: vacía para que la busque sola</li><li>Rango de alarma, calibración, intervalo y retención</li><li>Conexión a MySQL con botón “Probar conexión”</li><li>Tipo de alarma y melodía propia para el indicador</li><li>Todo se valida: lo inválido se marca en rojo</li></ul>'
+    }
+  };
+  let tabApp = 'vivo';
+  function verApp(t) {
+    tabApp = t;
+    document.querySelectorAll('#appTabs .paso-btn').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t ? 'true' : 'false'));
+    $('telPantalla').innerHTML = APP[t].p();
+    $('appTexto').innerHTML = APP[t].t;
+  }
+  document.querySelectorAll('#appTabs .paso-btn').forEach(b => b.addEventListener('click', () => verApp(b.dataset.t)));
+  verApp('vivo');
+  setInterval(() => { if (tabApp === 'vivo') $('telPantalla').innerHTML = APP.vivo.p(); }, 1000);
+
+  // ---------------- Alarma (mismo intérprete que el firmware) ----------------
+  const BASE = [261.63, 277.18, 293.66, 311.13, 329.63, 349.23, 369.99, 392.00, 415.30, 440.00, 466.16, 493.88];
+  const ORIGINAL = 'Aviso:d=8,o=5,b=160:e,g,b,e6,4p,d6,b,g,4d,p,e,g,b,d6,4e6';
+  function agregar(v, f, ms, et) { if (f > 0 && ms > 40) { v.push({ f, ms: ms - 25, et }); v.push({ f: 0, ms: 25 }); } else v.push({ f, ms, et }); }
+  function rtttl(t) {
+    const p = t.split(':'); if (p.length < 3) return [];
+    let d = 4, o = 6, b = 63;
+    p[1].replace(/\s/g, '').split(',').forEach(a => { const [k, v] = a.split('='); if (k === 'd') d = +v || 4; if (k === 'o') o = +v || 6; if (k === 'b') b = +v || 63; });
+    const red = 60000 / b * 4, out = [];
+    p.slice(2).join(':').toLowerCase().replace(/\s/g, '').split(',').forEach(n => {
+      const m = n.match(/^(\d*)([a-hp])(#?)(\.?)(\d?)(\.?)$/); if (!m) return;
+      let ms = red / (+m[1] || d); if (m[4] || m[6]) ms *= 1.5;
+      const map = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, h: 11 };
+      if (m[2] === 'p') return agregar(out, 0, ms, 'p');
+      let s = map[m[2]] + (m[3] ? 1 : 0), oct = m[5] ? +m[5] : o;
+      agregar(out, BASE[s % 12] * Math.pow(2, oct - 4 + Math.floor(s / 12)), ms, n);
+    });
+    return out;
+  }
+  function solfeo(s) {
+    s = s.toLowerCase().replace(/á/g, "a'").replace(/é/g, "e'").replace(/í/g, "i'").replace(/ó/g, "o'").replace(/ú/g, "u'");
+    let bpm = 150; const mb = s.match(/b=(\d+)/); if (mb && +mb[1] > 20 && +mb[1] < 600) bpm = +mb[1];
+    s = s.replace(/b=\d+/g, '');
+    const negra = 60000 / bpm, corchea = negra / 2, out = [];
+    const N = [['sol', 7], ['do', 0], ['re', 2], ['mi', 4], ['fa', 5], ['la', 9], ['si', 11]];
+    let i = 0, extra = 0;
+    while (i < s.length && out.length < 600) {
+      const c = s[i];
+      if (c === '>') { extra++; i++; continue; }
+      if (c === '<') { extra--; i++; continue; }
+      if (c === '\n') { agregar(out, 0, negra, '⏎'); i++; continue; }
+      if (c === '-') { agregar(out, 0, corchea, '-'); i++; continue; }
+      if (c === ',') { agregar(out, 0, corchea / 2, ','); i++; continue; }
+      const nm = N.find(n => s.startsWith(n[0], i));
+      if (!nm) { i++; continue; }
+      i += nm[0].length;
+      let st = nm[1], larga = false, etiqueta = (extra > 0 ? '>' : extra < 0 ? '<' : '') + nm[0];
+      while (i < s.length) {
+        const m = s[i];
+        if (m === "'" || m === '_') { larga = true; i++; }
+        else if (m === '#') { st++; i++; etiqueta += '#'; }
+        else if (m === 'b' && s[i + 1] !== '=') { st--; i++; etiqueta += 'b'; }
+        else break;
+      }
+      let oct = 5 + extra;
+      if (st < 0) { st += 12; oct--; } if (st > 11) { st -= 12; oct++; }
+      agregar(out, BASE[st] * Math.pow(2, oct - 4), larga ? negra : corchea, etiqueta + (larga ? '_' : ''));
+      extra = 0;
+    }
+    return out;
+  }
+  const melodia = t => (t.indexOf(':') >= 0 && t.indexOf(':', t.indexOf(':') + 1) > 0) ? rtttl(t) : solfeo(t);
+
+  let ctx = null, timers = [], osc = null;
+  function parar() {
+    timers.forEach(clearTimeout); timers = [];
+    if (osc) { try { osc.stop(); } catch (e) {} osc = null; }
+    document.querySelectorAll('#notasVis span').forEach(s => s.classList.remove('on'));
+  }
+  function tono(f, t0, dur) {
+    if (!ctx || f <= 0) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.04, t0); g.gain.setValueAtTime(0.04, t0 + dur / 1000 - 0.01); g.gain.linearRampToValueAtTime(0, t0 + dur / 1000);
+    o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + dur / 1000);
+  }
+  function tocar() {
+    parar();
+    const tipo = +document.querySelector('input[name=tipo]:checked').value;
+    try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (e) { $('msgAlarma').textContent = 'Este navegador no puede reproducir sonido.'; return; }
+    const t0 = ctx.currentTime + 0.05;
+    if (tipo === 4) { $('msgAlarma').textContent = 'Solo LED: el indicador parpadea en rojo sin sonido.'; return; }
+    if (tipo === 0) { for (let k = 0; k < 16; k++) tono(k % 2 ? 1500 : 2200, t0 + k * 0.25, 250); $('msgAlarma').textContent = 'Sirena: 2200 y 1500 Hz alternando cada 250 ms.'; return; }
+    if (tipo === 1) { for (let k = 0; k < 7; k++) tono(2800, t0 + k * 0.6, 150); $('msgAlarma').textContent = 'Pitido: 2800 Hz, 150 ms cada 600 ms.'; return; }
+    const notas = tipo === 2 ? rtttl(ORIGINAL) : melodia($('mel').value);
+    if (!notas.length) { $('msgAlarma').textContent = 'No encontré notas. Escribe por ejemplo: do re mi fa sol.'; return; }
+    pintarNotas(notas);
+    let t = 0; const spans = [...document.querySelectorAll('#notasVis span')]; let idx = 0;
+    notas.forEach(n => {
+      tono(n.f, t0 + t / 1000, n.ms);
+      if (n.et) { const s = spans[idx++]; timers.push(setTimeout(() => { spans.forEach(x => x.classList.remove('on')); if (s) s.classList.add('on'); }, t + 50)); }
+      t += n.ms;
+    });
+    timers.push(setTimeout(() => spans.forEach(x => x.classList.remove('on')), t + 100));
+    const sonoras = notas.filter(n => n.f > 0).length;
+    $('msgAlarma').textContent = (tipo === 2 ? 'Melodía de aviso' : 'Tu melodía') + ': ' + sonoras + ' notas, ' + (t / 1000).toFixed(1) + ' s. En el ESP32 se repite con 0.7 s de pausa.';
+  }
+  function pintarNotas(notas) { $('notasVis').innerHTML = notas.filter(n => n.et).map(n => '<span>' + n.et + '</span>').join(''); }
+  $('tocar').addEventListener('click', tocar);
+  $('parar').addEventListener('click', () => { parar(); $('msgAlarma').textContent = 'Detenido.'; });
+  $('mel').addEventListener('input', () => { const r = document.querySelector('input[name=tipo][value="3"]'); r.checked = true; pintarNotas(melodia($('mel').value)); });
+  pintarNotas(solfeo($('mel').value));
+
+  // ---------------- Conceptos ----------------
+  const CONCEPTOS = [
+    ['Electricidad', 'Voltaje (V)', 'La “presión” que empuja la electricidad.', 'Se mide lo que entrega el potenciómetro (0–3.3 V) o la red (≈127 V con ZMPT101B).'],
+    ['Electricidad', 'Corriente directa y alterna', 'Directa (DC) no cambia de signo, como una pila. Alterna (AC) sube y baja 60 veces por segundo, como el enchufe.', 'El potenciómetro da DC; el sensor ZMPT101B mide AC.'],
+    ['Electricidad', 'Vrms (valor eficaz)', 'El “promedio útil” de una onda alterna. Los 127 V de una toma son su Vrms.', 'Campo vrms del mensaje. En pruebas: posición × 3.3 × 60.'],
+    ['Electricidad', 'Potenciómetro', 'Resistencia con perilla; la pata del centro entrega un voltaje entre 0 y el de alimentación.', 'Simula el voltaje de forma segura. Centro → D34.'],
+    ['Electricidad', 'GND (tierra)', 'El punto de 0 V, referencia de todo el circuito.', 'Un extremo del potenciómetro, el común del LED RGB y el buzzer.'],
+    ['Electricidad', 'Resistencia de 220 Ω', 'Limita la corriente para no quemar un LED.', 'Una por cada color del LED RGB.'],
+    ['ESP32', 'Microcontrolador ESP32', 'Una computadora diminuta en un chip, con WiFi integrado.', 'Dos ESP32-WROOM-32: sensor e indicador.'],
+    ['ESP32', 'Firmware / sketch', 'El programa que corre dentro del ESP32 (.ino en Arduino).', 'potenciometro_ws.ino e indicador_ws.ino.'],
+    ['ESP32', 'GPIO (pin)', 'Patitas del ESP32 que leen o escriben señales.', 'GPIO34 lee; GPIO2, 25, 26, 27 encienden LEDs; GPIO23 el buzzer.'],
+    ['ESP32', 'ADC', 'Convierte un voltaje en número: 0–3.3 V → 0–4095 (12 bits).', 'Lee el potenciómetro 50 veces por segundo.'],
+    ['ESP32', 'ADC1 y ADC2', 'Los dos convertidores del ESP32. El ADC2 no funciona con el WiFi encendido.', 'Por eso se usa GPIO34 (ADC1).'],
+    ['ESP32', 'PWM', 'Encender y apagar muy rápido para simular “medio encendido” o generar un tono.', 'Brillo de los LEDs y sonido del buzzer.'],
+    ['ESP32', 'Buzzer pasivo', 'Bocina que suena con la frecuencia que se le mande.', 'Permite sirena, pitido y melodías.'],
+    ['ESP32', 'NVS (memoria permanente)', 'Memoria que no se borra al apagar.', 'El indicador guarda ahí la alarma elegida.'],
+    ['Redes', 'Dirección IP', 'El “número de casa” de un dispositivo en la red.', 'El router la asigna y puede cambiar cada día.'],
+    ['Redes', 'DHCP', 'Servicio del router que reparte IPs automáticamente.', 'La razón de que las IPs cambiaran y se creara la versión 2.'],
+    ['Redes', 'Puerto', 'Número que separa servicios dentro de un dispositivo.', '8080 WebSocket · 80 página web · 3306 MySQL.'],
+    ['Redes', 'Servidor y cliente', 'El servidor espera conexiones; el cliente las inicia.', 'El ESP32 sensor es el servidor; app, web e indicador son clientes.'],
+    ['Redes', 'WebSocket', 'Conexión que queda abierta para mandar mensajes al instante en ambos sentidos.', 'Por ahí viaja cada lectura, una por segundo.'],
+    ['Redes', 'HTTP', 'El protocolo de las páginas web: el cliente pide y el servidor responde.', 'La página web, /api y el modo de respaldo.'],
+    ['Redes', 'mDNS', 'Encontrar dispositivos por nombre en la red sin saber su IP.', 'El ESP32 se anuncia como esp32-pot.local y _voltaje._tcp.'],
+    ['Redes', 'Difusión (broadcast)', 'Mandar el mismo mensaje a todos los conectados.', 'broadcastTXT envía la lectura a todos los clientes.'],
+    ['Redes', 'Firewall', 'Filtro que decide qué conexiones entran a la PC.', 'El puerto 3306 se abrió solo para la red local.'],
+    ['Datos', 'JSON', 'Texto con formato {"clave": valor} que cualquier lenguaje entiende.', 'Formato de todos los mensajes.'],
+    ['Datos', 'Base de datos y SQL', 'Programa que guarda tablas; SQL es el lenguaje para consultarlas.', 'Room en el teléfono, MariaDB en la PC.'],
+    ['Datos', 'Clave única', 'Regla que impide dos filas iguales.', '(telefono_id, id_local) evita duplicados al reenviar.'],
+    ['Datos', 'JDBC', 'Forma en que un programa Kotlin/Java habla con una base de datos.', 'La app inserta en MariaDB por lotes de 200.'],
+    ['Datos', 'Filtro EMA', 'Promedio que da más peso a lo reciente: suaviza sin retrasar mucho.', 'filtrado += 0.2 × (nuevo − filtrado).'],
+    ['Datos', 'Corrección gamma', 'Ajuste para que el brillo se vea parejo al ojo humano.', 'brillo = posición ^ 2.2.'],
+    ['App', 'Kotlin y Jetpack Compose', 'Lenguaje oficial de Android y su forma moderna de dibujar pantallas.', 'Toda la app y sus 3 pestañas.'],
+    ['App', 'MVVM', 'Separar pantallas, lógica de pantalla y datos.', 'Carpetas ui/, MainViewModel y data/.'],
+    ['App', 'Servicio en primer plano', 'Proceso que sigue con la pantalla apagada y muestra una notificación fija.', 'ServidorService mantiene la conexión y el envío a MySQL.'],
+    ['App', 'APK', 'El archivo instalador de una app Android.', 'VoltajeESP32.apk, en Releases de GitHub.'],
+    ['App', 'RTTTL y solfeo', 'Dos formas de escribir melodías como texto.', 'Melodía personalizada del indicador.']
+  ];
+  let catActiva = 'Todos';
+  const cats = ['Todos', ...new Set(CONCEPTOS.map(c => c[0]))];
+  cats.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'paso-btn'; b.textContent = c; b.setAttribute('aria-pressed', c === 'Todos');
+    b.addEventListener('click', () => { catActiva = c; [...$('filtrosConcepto').children].forEach(x => x.setAttribute('aria-selected', x.textContent === c)); verConceptos(); });
+    b.setAttribute('aria-selected', c === 'Todos');
+    $('filtrosConcepto').appendChild(b);
+  });
+  const sinAcentos = t => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  function verConceptos() {
+    const q = sinAcentos($('buscaConcepto').value.trim());
+    const l = CONCEPTOS.filter(c => (catActiva === 'Todos' || c[0] === catActiva) && (!q || sinAcentos(c.join(' ')).includes(q)));
+    $('listaConceptos').innerHTML = l.length ? l.map(c => '<div class="concepto"><span class="cat">' + c[0] + '</span><b>' + c[1] + '</b><p>' + c[2] + '</p><p class="aqui">' + c[3] + '</p></div>').join('') : '<p class="vacio">No hay conceptos con esa palabra. Prueba con otra.</p>';
+  }
+  $('buscaConcepto').addEventListener('input', verConceptos);
+  verConceptos();
+
+  // ---------------- Preguntas frecuentes ----------------
+  const FAQ = [
+    ['General', '¿Qué hace el sistema, en una frase?', 'Un ESP32 mide un voltaje y lo comparte por WiFi con teléfonos, navegadores y otro ESP32 que avisa con luz y sonido; la app guarda todo en MySQL.'],
+    ['General', '¿Necesita internet?', 'No. Todo viaja por la red WiFi local, a través del router. Internet solo se usó para descargar herramientas y publicar el código.'],
+    ['General', '¿Mide voltaje real de la red eléctrica?', 'El firmware actual usa un potenciómetro para simularlo de forma segura. La versión 1 incluye el código para el sensor ZMPT101B, que mide los 127 V reales con aislamiento; se puede pasar a la versión 2 copiando la función leerVrms().'],
+    ['General', '¿Por qué se multiplica por 60?', 'Para que el giro del potenciómetro (0–3.3 V) recorra valores parecidos a la red (0–198 V) y se puedan probar los colores y la alarma alrededor de 110–135 V. Con ESCALA_POT = 1 se envían los volts reales del pin.'],
+    ['Comunicación', '¿Por qué WebSocket y no HTTP?', 'Con HTTP el cliente tendría que preguntar una y otra vez si hay dato nuevo. El WebSocket deja la conexión abierta y el ESP32 empuja cada lectura al momento: menos tráfico y menos retraso. HTTP queda como respaldo de la página web.'],
+    ['Comunicación', '¿Por qué no MQTT o Bluetooth?', 'MQTT necesita otro programa (broker) siempre encendido. Bluetooth conecta un teléfono a la vez y a pocos metros. Con WiFi y WebSocket el propio ESP32 es el servidor y atiende a varios.'],
+    ['Comunicación', '¿Cómo encuentra la app al ESP32 sin saber su IP?', 'Con mDNS: el ESP32 anuncia “soy _voltaje._tcp en el puerto 8080” y la app pregunta por ese servicio. Es como las computadoras encuentran impresoras en la red.'],
+    ['Comunicación', '¿Y si la red bloquea mDNS o uso el emulador?', 'Se escribe la IP del ESP32 en Ajustes de la app. La IP aparece en el Monitor Serie del ESP32. El emulador siempre la necesita porque su red está detrás de un NAT.'],
+    ['Comunicación', '¿Cuántos se pueden conectar?', 'Hasta 5 clientes WebSocket por ESP32 sensor. El indicador cuenta como uno. La página web en modo HTTP no ocupa lugar.'],
+    ['Comunicación', '¿Qué pasa si se cae el WiFi?', 'El ESP32 reconecta solo. La app reintenta cada 2–4 segundos y vuelve a buscar al ESP32 por si cambió de IP. El indicador se pone azul y reintenta cada 20 segundos.'],
+    ['Comunicación', '¿Por qué hay dos versiones?', 'En la versión 1 el teléfono era el servidor y el ESP32 tenía escrita su IP; en la red escolar esa IP cambiaba varias veces al día. En la versión 2 se invirtieron los papeles y el problema desapareció.'],
+    ['Medición', '¿Por qué la lectura necesita filtro?', 'El ADC del ESP32 tiene ruido y un cable flojo produce picos de 0 a 100 %. El filtro toma 9 muestras, quita la mayor y la menor, ignora saltos breves y suaviza con un promedio exponencial. Pruébalo apagando el filtro en el simulador.'],
+    ['Medición', '¿Por qué el pin 34?', 'Es entrada analógica del ADC1. Los pines del ADC2 dejan de leer cuando el WiFi está encendido.'],
+    ['Medición', '¿Qué precisión tiene?', 'El ADC tiene 4096 niveles (≈0.8 mV cada uno), pero su ruido real es de decenas de mV; el filtro lo reduce. Con el ZMPT101B se calibra contra un multímetro.'],
+    ['App', '¿Qué pasa si cierro la app o apago la pantalla?', 'Sigue recibiendo: un servicio en primer plano mantiene la conexión y muestra una notificación con el último voltaje. Se detiene con “Desconectar”.'],
+    ['App', '¿Puedo usarla sin MySQL?', 'Sí. MySQL es opcional; el historial vive en el teléfono y se puede exportar a CSV.'],
+    ['Base de datos', '¿Por qué primero se guarda en el teléfono?', 'Para no perder nada: si la PC está apagada o la red falla, las lecturas esperan como pendientes y se envían solas cuando MySQL vuelve.'],
+    ['Base de datos', '¿Cómo se evitan los duplicados?', 'Cada fila lleva el identificador del teléfono y el número de lectura en ese teléfono. La pareja es única y se inserta con INSERT IGNORE: si se reenvía, MySQL la ignora.'],
+    ['Base de datos', '¿Por qué un driver MySQL viejo (5.1.49)?', 'Las versiones 8.x usan partes de Java que no existen en Android. La 5.1.49 funciona con MariaDB y con MySQL 8.0.'],
+    ['Página web', '¿Dónde está alojada la página?', 'Dentro del propio ESP32 sensor: unos 10 KB de HTML, CSS y JavaScript que sirve en el puerto 80. No hay servidor aparte.'],
+    ['Indicador', '¿El indicador necesita el teléfono?', 'No. Se conecta directo al ESP32 sensor como un cliente más.'],
+    ['Indicador', '¿Cómo se cambia y se calla la alarma?', 'Se cambia desde la app o la página web; el sensor reenvía la orden al indicador, que la guarda en su memoria. Se calla con el botón BOOT del indicador hasta que el voltaje vuelve al rango.'],
+    ['Seguridad', '¿Es seguro?', 'Para una red de confianza, sí. La comunicación no está cifrada y cualquiera en la red podría enviar comandos de alarma. Medidas tomadas: usuario MySQL con permisos mínimos, puerto 3306 solo en la red local y contraseñas fuera del repositorio.'],
+    ['Seguridad', '¿Qué se podría mejorar?', 'Cifrado (WSS/HTTPS), autenticar los comandos, más de 5 clientes, hora real por NTP, historial en la página web y un sensor de corriente para calcular potencia.'],
+    ['Reproducirlo', '¿Qué necesito para armarlo?', 'Dos ESP32-WROOM-32, un potenciómetro de 10 kΩ, un LED RGB, 3 resistencias de 220 Ω, un buzzer pasivo, protoboard, cables USB de datos, Arduino IDE, Android Studio y opcionalmente MariaDB.'],
+    ['Reproducirlo', '¿Dónde pongo la contraseña de mi WiFi?', 'En REDES[] al inicio de cada sketch, en lugar de ESCRIBE_AQUI_LA_CLAVE. Nunca se sube al repositorio.']
+  ];
+  function verFaq() {
+    const q = sinAcentos($('buscaPregunta').value.trim());
+    const l = FAQ.filter(f => !q || sinAcentos(f.join(' ')).includes(q));
+    $('listaPreguntas').innerHTML = l.length ? l.map(f => '<details><summary><span><span class="tema">' + f[0] + '</span><br>' + f[1] + '</span></summary><p class="r">' + f[2] + '</p></details>').join('') : '<p class="vacio">No encontré esa duda. Prueba con otra palabra o revisa docs/10-preguntas-frecuentes.md.</p>';
+  }
+  $('buscaPregunta').addEventListener('input', verFaq);
+  verFaq();
+})();
+</script>
+
+</body>
+</html>
