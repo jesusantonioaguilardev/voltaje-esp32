@@ -45,9 +45,11 @@ flowchart LR
 📄 **Todo en un solo archivo:** [`docs/Voltaje_ESP32_Documentacion.pdf`](docs/Voltaje_ESP32_Documentacion.pdf)
 (los 12 documentos con sus diagramas, listo para imprimir o entregar).
 
-🌐 **Página interactiva de presentación:** [`presentacion-web/index.html`](presentacion-web/index.html) —
-simulador del sistema, arquitectura, recorrido de una lectura, alarma que se puede escuchar, conceptos y
-preguntas frecuentes. Se abre con doble clic, sin el ESP32.
+🌐 **Páginas web**
+| Página | Para qué | Enlace |
+|---|---|---|
+| Presentación interactiva | Explicar el proyecto: simulador, arquitectura, recorrido, alarma, conceptos y preguntas. Funciona sin el ESP32 | [Abrir en línea](https://jesusantonioaguilardev.github.io/voltaje-esp32/presentacion-web/) · [`presentacion-web/`](presentacion-web/) |
+| Panel en vivo del ESP32 | Ver los datos reales del ESP32 y controlar la alarma | `http://IP_DEL_ESP32/` (servida por el ESP32) · copia: [`pagina-esp32/`](pagina-esp32/) |
 
 **¿Por dónde empezar?** Conceptos (0) → Especificación (1) → Arquitectura (2) → Preguntas frecuentes (10).
 
@@ -66,6 +68,7 @@ VoltajeESP32/
 │   ├── potenciometro_ws/        ESP32 SENSOR (servidor + página web)  ← versión actual
 │   └── indicador_ws/            ESP32 INDICADOR (LED RGB + buzzer)
 ├── presentacion-web/            Página interactiva para presentar el proyecto
+├── pagina-esp32/                Copia independiente del panel en vivo del ESP32
 ├── historico/v1-conexion-por-ip/  Código de la primera versión (por IP), solo referencia
 ├── mysql/                       Script SQL y configuración de usuarios
 ├── docs/                        Documentación completa
